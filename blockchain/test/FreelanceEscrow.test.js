@@ -51,6 +51,8 @@ describe("FreelanceEscrow", function () {
         await escrow.waitForDeployment();
     });
 
+    // PROJECT CREATION
+
     describe("Project Creation", function () {
         it("should create a project successfully", async function () {
             await escrow.connect(client).createProject(
@@ -88,6 +90,8 @@ describe("FreelanceEscrow", function () {
         });
     });
 
+    // FUNDING
+
     describe("Funding", function () {
         it("should accept the exact ETH amount", async function () {
             const id = await createAndFundProject();
@@ -95,9 +99,10 @@ describe("FreelanceEscrow", function () {
             const project = await escrow.projects(id);
 
             expect(project.status).to.equal(1n);
-            expect(await ethers.provider.getBalance(
-                await escrow.getAddress()
-            )).to.equal(amount);
+
+            expect(
+                await ethers.provider.getBalance(await escrow.getAddress())
+            ).to.equal(amount);
         });
 
         it("should reject an incorrect ETH amount", async function () {
@@ -128,6 +133,8 @@ describe("FreelanceEscrow", function () {
             ).to.be.revertedWithCustomError(escrow, "NotClient");
         });
     });
+
+    // PROJECT EXECUTION
 
     describe("Project Execution", function () {
         it("should allow freelancer to accept the project", async function () {
@@ -171,6 +178,8 @@ describe("FreelanceEscrow", function () {
             ).to.be.revertedWithCustomError(escrow, "NotFreelancer");
         });
     });
+
+    // PAYMENT RELEASE
 
     describe("Payment Release", function () {
         it("should release payment when client approves work", async function () {
@@ -227,6 +236,8 @@ describe("FreelanceEscrow", function () {
         });
     });
 
+    // REFUNDS
+
     describe("Refunds", function () {
         it("should refund client if freelancer does not accept in time", async function () {
             const id = await createAndFundProject();
@@ -242,9 +253,10 @@ describe("FreelanceEscrow", function () {
             const updatedProject = await escrow.projects(id);
 
             expect(updatedProject.status).to.equal(5n);
-            expect(await ethers.provider.getBalance(
-                await escrow.getAddress()
-            )).to.equal(0n);
+
+            expect(
+                await ethers.provider.getBalance(await escrow.getAddress())
+            ).to.equal(0n);
         });
 
         it("should refund client if freelancer misses the work deadline", async function () {
@@ -270,7 +282,63 @@ describe("FreelanceEscrow", function () {
                 escrow.connect(client).refundClient(id)
             ).to.be.revertedWithCustomError(escrow, "RefundNotAvailable");
         });
+
+        // NEW EDGE-CASE TEST 1
+
+        it("should reject refunds initiated by outsiders", async function () {
+            const id = await createAndFundProject();
+
+            const project = await escrow.projects(id);
+
+            await time.increaseTo(
+                project.fundedAt + BigInt(ACCEPTANCE_PERIOD)
+            );
+
+            await expect(
+                escrow.connect(outsider).refundClient(id)
+            ).to.be.revertedWithCustomError(escrow, "NotClient");
+        });
+
+        // NEW EDGE-CASE TEST 2
+
+        it("should reject acceptance after the acceptance period", async function () {
+            const id = await createAndFundProject();
+
+            const project = await escrow.projects(id);
+
+            await time.increaseTo(
+                project.fundedAt + BigInt(ACCEPTANCE_PERIOD)
+            );
+
+            await expect(
+                escrow.connect(freelancer).acceptProject(id)
+            ).to.be.revertedWithCustomError(
+                escrow,
+                "AcceptancePeriodExpired"
+            );
+        });
+
+        // NEW EDGE-CASE TEST 3
+
+        it("should reject work submission after the work deadline", async function () {
+            const id = await createAndFundProject();
+
+            await escrow.connect(freelancer).acceptProject(id);
+
+            const project = await escrow.projects(id);
+
+            await time.increaseTo(project.workDeadline);
+
+            await expect(
+                escrow.connect(freelancer).submitWork(id, workHash)
+            ).to.be.revertedWithCustomError(
+                escrow,
+                "WorkDeadlinePassed"
+            );
+        });
     });
+
+    // PROJECT VALIDATION
 
     describe("Project Validation", function () {
         it("should reject operations on a nonexistent project", async function () {
